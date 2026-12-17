@@ -2,7 +2,6 @@ import NextAuth from "next-auth";
 import { pool } from "../../../../lib/db";
 import { AuthOptions } from "next-auth";
 import GoogleProvider from "next-auth/providers/google";
-import { Pool } from "pg";
 export const authOptions: AuthOptions = {
   pages: {
     signIn: "/",
@@ -37,15 +36,14 @@ export const authOptions: AuthOptions = {
       return true;
     },
     async jwt({ token }) {
-      const pool = new Pool({
-        connectionString: process.env.DB_CONNECTION_URI,
-      });
-      const result = await pool.query(`SELECT id FROM users WHERE email = $1`, [
-        token.email,
-      ]);
-
-      if (result.rows.length > 0) {
-        token.userId = result.rows[0].id;
+      // Look the user up once (normally right after signIn); later calls reuse the token's userId.
+      if (!token.userId && token.email) {
+        const result = await pool.query(`SELECT id FROM users WHERE email = $1`, [
+          token.email,
+        ]);
+        if (result.rows.length > 0) {
+          token.userId = result.rows[0].id;
+        }
       }
 
       return token;

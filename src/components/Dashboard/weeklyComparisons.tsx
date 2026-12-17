@@ -1,7 +1,9 @@
 "use client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { DashboardData } from "@/app/dashboard/page";
+import type { DashboardData } from "@/app/dashboard/page";
+import { formatINR } from "@/lib/money";
+import { formatYmd } from "@/lib/localDate";
 import {
   Bar,
   BarChart,
@@ -19,10 +21,7 @@ type Props = {
 export const WeeklyComparisons = ({ data, loading }: Props) => {
   const chartData =
     data?.weeklyComparisons?.map((w) => ({
-      week: new Date(w.week).toLocaleDateString("en-IN", {
-        month: "short",
-        day: "numeric",
-      }),
+      week: formatYmd(w.week, { month: "short", day: "numeric" }),
       total: Number(w.total),
     })) ?? [];
 
@@ -46,7 +45,7 @@ export const WeeklyComparisons = ({ data, loading }: Props) => {
               <Tooltip
                 formatter={(value) =>
                   typeof value === "number"
-                    ? [`₹${value.toFixed(2)}`, "Total"]
+                    ? [formatINR(value), "Total"]
                     : [value, "Total"]
                 }
               />

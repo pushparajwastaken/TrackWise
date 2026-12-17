@@ -61,10 +61,10 @@ npm install
 Create a `.env.local` file in the project root.
 
 ```env
-DATABASE_URL=
+DB_CONNECTION_URI=
 
-GOOGLE_CLIENT_ID=
-GOOGLE_CLIENT_SECRET=
+GOOGLECLIENT_ID=
+GOOGLECLIENT_SECRET=
 
 NEXTAUTH_SECRET=
 NEXTAUTH_URL=http://localhost:3000

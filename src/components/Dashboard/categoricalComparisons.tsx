@@ -1,7 +1,8 @@
 "use client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { DashboardData } from "@/app/dashboard/page";
+import type { DashboardData } from "@/app/dashboard/page";
+import { formatINR } from "@/lib/money";
 import {
   Cell,
   Legend,
@@ -69,7 +70,7 @@ export const CategoricalData = ({ data, loading }: Props) => {
               <Tooltip
                 formatter={(value) =>
                   typeof value === "number"
-                    ? [`₹${value.toFixed(2)}`, "Total"]
+                    ? [formatINR(value), "Total"]
                     : [value, "Total"]
                 }
               />

@@ -8,7 +8,10 @@ export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
   if (
-    (pathname.startsWith("/dashboard") || pathname.startsWith("/expenses")) &&
+    (pathname.startsWith("/dashboard") ||
+      pathname.startsWith("/expenses") ||
+      pathname.startsWith("/bills") ||
+      pathname.startsWith("/savings")) &&
     !token
   ) {
     return NextResponse.redirect(new URL("/", req.url));
@@ -22,5 +25,11 @@ export async function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/", "/dashboard/:path*", "/expenses/:path*", "/expenses"],
+  matcher: [
+    "/",
+    "/dashboard/:path*",
+    "/expenses/:path*",
+    "/bills/:path*",
+    "/savings/:path*",
+  ],
 };

@@ -1,10 +1,10 @@
 import { getServerSession } from "next-auth";
 import { authOptions } from "../app/api/auth/[...nextauth]/route";
+import { UnauthorizedError } from "./apiError";
 export async function getSession() {
   const session = await getServerSession(authOptions);
-  console.log("SESSION", session);
   if (!session?.user?.id) {
-    throw new Error("Unauthorized");
+    throw new UnauthorizedError();
   }
   return session.user;
 }

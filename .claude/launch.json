@@ -1,0 +1,20 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "trackwise-prod",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "-e",
+        "process.env.NEXTAUTH_SECRET=process.env.NEXTAUTH_SECRET||require('crypto').randomBytes(32).toString('hex');require('child_process').spawn('npx',['next','start','-p','3100'],{stdio:'inherit',shell:true,env:process.env}).on('exit',c=>process.exit(c??0))"
+      ],
+      "port": 3100
+    },
+    {
+      "name": "trackwise-dev",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev"],
+      "port": 3000
+    }
+  ]
+}

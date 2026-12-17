@@ -7,20 +7,25 @@ import { CategoricalData } from "@/components/Dashboard/categoricalComparisons";
 import { Expenses } from "@/components/Dashboard/expenses";
 import { WeeklyComparisons } from "@/components/Dashboard/weeklyComparisons";
 import API from "@/lib/axios";
+import type { ExpenseRow } from "@/lib/expenseColumns";
+import { CalendarDays } from "lucide-react";
 import Link from "next/link";
 
 export type DashboardData = {
   budget: number;
+  /** This month's spend (IST month), summed exactly in SQL. */
+  spent: number;
+  /** This month's income (IST month); never part of spent or budgetLeft. */
+  received: number;
   budgetLeft: number;
+  /** Daily spending limit; 0 means no limit is set. */
+  dailyBudget: number;
+  /** Today's spend (IST day); income is never part of it. */
+  spentToday: number;
+  /** week = Monday of the week as YYYY-MM-DD; total = exact 2-decimal string. */
   weeklyComparisons: { week: string; total: string }[];
   categorySpent: { category: string; total: string }[];
-  lastExpenses: {
-    id: string;
-    amount: string;
-    category: string;
-    description: string | null;
-    expense_date: string;
-  }[];
+  lastExpenses: ExpenseRow[];
 };
 
 export default function Dashboard() {
@@ -46,12 +51,18 @@ export default function Dashboard() {
   }, [refresh]);
 
   return (
-    <div className="dashboard-container font-mono min-h-screen min-w-screen">
+    <div className="dashboard-container font-mono min-h-screen w-full">
       <nav className="navbar-root">
         <div className="logo">TrackWise</div>
         <div className="links">
           <Link href="/expenses" className="link-items">
-            Expenses
+            Transactions
+          </Link>
+          <Link href="/bills" className="link-items">
+            Bills
+          </Link>
+          <Link href="/savings" className="link-items">
+            Savings
           </Link>
           <button className="btn" onClick={() => signOut({ callbackUrl: "/" })}>
             Sign Out
@@ -63,7 +74,26 @@ export default function Dashboard() {
         <div className="flex flex-col lg:flex-row gap-4">
           <AddExpense onRefresh={refresh} />
           <div className="flex flex-col gap-4 flex-1 min-w-0">
-            <BudgetLeft data={data} loading={loading} onRefresh={refresh} />
+            <div className="grid gap-4 xl:grid-cols-2">
+              <BudgetLeft
+                title="Monthly Budget"
+                field="budget"
+                budget={data?.budget ?? 0}
+                spent={data?.spent ?? 0}
+                received={data?.received ?? 0}
+                loading={loading}
+                onRefresh={refresh}
+              />
+              <BudgetLeft
+                title="Today's Budget"
+                field="dailyBudget"
+                icon={CalendarDays}
+                budget={data?.dailyBudget ?? 0}
+                spent={data?.spentToday ?? 0}
+                loading={loading}
+                onRefresh={refresh}
+              />
+            </div>
             <Expenses data={data} loading={loading} onRefresh={refresh} />
           </div>
         </div>
