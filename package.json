@@ -14,7 +14,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^1.17.0",
-    "next": "16.5.3",
+    "next": "16.4.6",
     "next-auth": "^4.24.15",
     "pg": "^8.21.0",
     "radix-ui": "^1.4.3",
@@ -29,14 +29,16 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
-    "@types/node": "^20",
+    "@types/node": "^24.19.5",
     "@types/pg": "^8.20.0",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.5.3",
+    "eslint-config-next": "16.4.6",
+    "rollup": "4.70.2",
     "tailwindcss": "^4",
     "typescript": "^5",
-    "vitest": "^3.2.7"
+    "vite": "^7.3.8",
+    "vitest": "^5.1.2"
   }
 }

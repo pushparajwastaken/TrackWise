@@ -15,6 +15,12 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev"],
       "port": 3000
+    },
+    {
+      "name": "audit-check-temp",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["C:/Users/psing/AppData/Local/Temp/claude/s/889857196316/scratchpad/check-server.cjs"],
+      "port": 3131
     }
   ]
 }

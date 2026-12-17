@@ -13,26 +13,19 @@ export const authOptions: AuthOptions = {
     }),
   ],
   callbacks: {
-    async signIn({ user }) {
-      const existingUser = await pool.query(
-        `
-            SELECT id FROM users WHERE email=$1`,
-        [user.email],
+    async signIn({ user, profile }) {
+      // Accounts are matched by email, so only trust one Google has verified.
+      const verified = (profile as { email_verified?: boolean } | undefined)?.email_verified;
+      if (verified !== true || !user.email) return false;
+
+      // Does nothing for a returning user, or when a simultaneous first
+      // sign-in has just created the same one.
+      await pool.query(
+        `INSERT INTO users (id, name, email, budget)
+         VALUES ($1, $2, $3, 0)
+         ON CONFLICT (email) DO NOTHING`,
+        [crypto.randomUUID(), user.name, user.email],
       );
-      if (existingUser.rows.length === 0) {
-        await pool.query(
-          `
-            INSERT INTO users (
-          id,
-          name,
-          email,
-          budget
-        )
-        VALUES ($1,$2,$3,$4)
-        `,
-          [crypto.randomUUID(), user.name, user.email, 0],
-        );
-      }
       return true;
     },
     async jwt({ token }) {

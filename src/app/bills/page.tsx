@@ -54,7 +54,7 @@ import { isAxiosError } from "axios";
 import { Archive, ArchiveRestore, History, Pencil, Plus, Wallet } from "lucide-react";
 import { signOut } from "next-auth/react";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 type Bill = {
@@ -276,12 +276,12 @@ export default function BillsPage() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="min-w-30">Name</TableHead>
-                      <TableHead className="min-w-20">Amount</TableHead>
-                      <TableHead className="hidden sm:table-cell">Frequency</TableHead>
-                      <TableHead className="min-w-22.5">Next due</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead className="w-20" />
+                      <TableHead className="min-w-20 md:min-w-30">Name</TableHead>
+                      <TableHead>Amount</TableHead>
+                      <TableHead className="hidden md:table-cell">Frequency</TableHead>
+                      <TableHead>Next due</TableHead>
+                      <TableHead className="hidden md:table-cell">Status</TableHead>
+                      <TableHead className="hidden w-20 md:table-cell" />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -290,100 +290,115 @@ export default function BillsPage() {
                       const paidCents = toCents(bill.period_paid);
                       const isPartial =
                         periodStatus(paidCents, toCents(bill.amount)) === "partial";
-                      return (
-                        <TableRow key={bill.id}>
-                          <TableCell className="font-medium">
-                            {bill.name}
-                            {bill.category && (
-                              <span className="block text-xs text-muted-foreground">
-                                {bill.category}
-                              </span>
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            {formatRupees(toCents(bill.amount))}
-                            {isPartial && (
-                              <span className="block text-xs text-muted-foreground">
-                                {formatRupees(paidCents)} paid
-                              </span>
-                            )}
-                          </TableCell>
-                          <TableCell className="hidden sm:table-cell">
-                            {FREQUENCY_LABEL[bill.frequency]}
-                          </TableCell>
-                          <TableCell>{formatYmd(bill.next_due_date)}</TableCell>
-                          <TableCell>
-                            {/* Both can apply: a part-paid bill can still be overdue. */}
-                            <span
-                              className={`rounded px-2 py-0.5 text-xs font-medium ${
-                                bill.is_active ? status.className : "bg-muted text-muted-foreground"
-                              }`}
-                            >
-                              {bill.is_active ? status.label : "Archived"}
+                      // Both can apply: a part-paid bill can still be overdue.
+                      const statusBadge = (
+                        <>
+                          <span
+                            className={`rounded px-2 py-0.5 text-xs font-medium ${
+                              bill.is_active ? status.className : "bg-muted text-muted-foreground"
+                            }`}
+                          >
+                            {bill.is_active ? status.label : "Archived"}
+                          </span>
+                          {isPartial && (
+                            <span className="mt-1 block text-xs text-muted-foreground">
+                              Partially paid
                             </span>
-                            {isPartial && (
-                              <span className="mt-1 block text-xs text-muted-foreground">
-                                Partially paid
-                              </span>
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex items-center gap-2 justify-end">
-                              {bill.is_active && (
-                                <Button
-                                  size="icon"
-                                  variant="outline"
-                                  className="h-8 w-8"
-                                  onClick={() => setPayTarget(bill)}
-                                  aria-label={`Record payment for ${bill.name}`}
-                                >
-                                  <Wallet className="h-4 w-4" />
-                                </Button>
-                              )}
+                          )}
+                        </>
+                      );
+                      const actions = (
+                        <div className="flex items-center gap-2 justify-end">
+                          {bill.is_active && (
+                            <Button
+                              size="icon"
+                              variant="outline"
+                              className="h-8 w-8"
+                              onClick={() => setPayTarget(bill)}
+                              aria-label={`Record payment for ${bill.name}`}
+                            >
+                              <Wallet className="h-4 w-4" />
+                            </Button>
+                          )}
+                          <Button
+                            size="icon"
+                            variant="outline"
+                            className="h-8 w-8"
+                            onClick={() => setHistoryTarget(bill)}
+                            aria-label={`Payment history for ${bill.name}`}
+                          >
+                            <History className="h-4 w-4" />
+                          </Button>
+                          {bill.is_active ? (
+                            <>
                               <Button
                                 size="icon"
                                 variant="outline"
                                 className="h-8 w-8"
-                                onClick={() => setHistoryTarget(bill)}
-                                aria-label={`Payment history for ${bill.name}`}
+                                onClick={() => openEdit(bill)}
+                                aria-label={`Edit ${bill.name}`}
                               >
-                                <History className="h-4 w-4" />
+                                <Pencil className="h-4 w-4" />
                               </Button>
-                              {bill.is_active ? (
-                                <>
-                                  <Button
-                                    size="icon"
-                                    variant="outline"
-                                    className="h-8 w-8"
-                                    onClick={() => openEdit(bill)}
-                                    aria-label={`Edit ${bill.name}`}
-                                  >
-                                    <Pencil className="h-4 w-4" />
-                                  </Button>
-                                  <Button
-                                    size="icon"
-                                    variant="outline"
-                                    className="h-8 w-8"
-                                    onClick={() => setArchiveTarget(bill)}
-                                    aria-label={`Archive ${bill.name}`}
-                                  >
-                                    <Archive className="h-4 w-4" />
-                                  </Button>
-                                </>
-                              ) : (
-                                <Button
-                                  size="icon"
-                                  variant="outline"
-                                  className="h-8 w-8"
-                                  onClick={() => handleRestore(bill)}
-                                  aria-label={`Restore ${bill.name}`}
-                                >
-                                  <ArchiveRestore className="h-4 w-4" />
-                                </Button>
+                              <Button
+                                size="icon"
+                                variant="outline"
+                                className="h-8 w-8"
+                                onClick={() => setArchiveTarget(bill)}
+                                aria-label={`Archive ${bill.name}`}
+                              >
+                                <Archive className="h-4 w-4" />
+                              </Button>
+                            </>
+                          ) : (
+                            <Button
+                              size="icon"
+                              variant="outline"
+                              className="h-8 w-8"
+                              onClick={() => handleRestore(bill)}
+                              aria-label={`Restore ${bill.name}`}
+                            >
+                              <ArchiveRestore className="h-4 w-4" />
+                            </Button>
+                          )}
+                        </div>
+                      );
+                      return (
+                        <Fragment key={bill.id}>
+                          <TableRow className="border-b-0 md:border-b">
+                            <TableCell className="font-medium wrap-anywhere whitespace-normal">
+                              {bill.name}
+                              {bill.category && (
+                                <span className="block text-xs text-muted-foreground">
+                                  {bill.category}
+                                </span>
                               )}
-                            </div>
-                          </TableCell>
-                        </TableRow>
+                            </TableCell>
+                            <TableCell>
+                              {formatRupees(toCents(bill.amount))}
+                              {isPartial && (
+                                <span className="block text-xs text-muted-foreground">
+                                  {formatRupees(paidCents)} paid
+                                </span>
+                              )}
+                            </TableCell>
+                            <TableCell className="hidden md:table-cell">
+                              {FREQUENCY_LABEL[bill.frequency]}
+                            </TableCell>
+                            <TableCell>{formatYmd(bill.next_due_date)}</TableCell>
+                            <TableCell className="hidden md:table-cell">{statusBadge}</TableCell>
+                            <TableCell className="hidden md:table-cell">{actions}</TableCell>
+                          </TableRow>
+                          {/* Narrow screens: a second row, so no button is off-screen. */}
+                          <TableRow className="md:hidden">
+                            <TableCell colSpan={3} className="pt-0">
+                              <div className="flex items-center justify-between gap-2">
+                                <div>{statusBadge}</div>
+                                {actions}
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        </Fragment>
                       );
                     })}
                   </TableBody>
