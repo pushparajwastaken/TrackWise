@@ -23,6 +23,7 @@ import { formatRupees, toCents } from "@/lib/billPayments";
 import { today } from "@/lib/billSchedule";
 import { getApiErrorMessage } from "@/lib/apiErrorMessage";
 import { formatYmd } from "@/lib/localDate";
+import { isAxiosError } from "axios";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -61,7 +62,9 @@ export function RecordPaymentDialog({
   const [saving, setSaving] = useState(false);
   const [idempotencyKey] = useState(() => crypto.randomUUID());
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (saving) return;
     setSaving(true);
     try {
       const res = await API.post(`/api/bills/${bill.id}/payments`, {
@@ -69,6 +72,7 @@ export function RecordPaymentDialog({
         paidOn,
         note: note || undefined,
         idempotencyKey,
+        expectedDueDate: bill.next_due_date,
       });
       toast(res.data.replayed ? "Payment was already recorded" : "Payment recorded", {
         description: `${formatRupees(toCents(res.data.payment.amount))} for ${bill.name}`,
@@ -76,6 +80,8 @@ export function RecordPaymentDialog({
       onRecorded();
     } catch (error) {
       toast("Failed to record payment", { description: getApiErrorMessage(error) });
+      // 409: this form is out of date, so close it and reload the bill.
+      if (isAxiosError(error) && error.response?.status === 409) onRecorded();
     } finally {
       setSaving(false);
     }
@@ -88,19 +94,21 @@ export function RecordPaymentDialog({
           <DialogTitle>Record payment: {bill.name}</DialogTitle>
           <DialogDescription>
             For the period due {formatYmd(bill.next_due_date)}.{" "}
-            {formatRupees(remainingCents)} of {formatRupees(toCents(bill.amount))} remaining.
+            {formatRupees(remainingCents)} of {formatRupees(toCents(bill.amount))}{" "}
+            remaining. This is added to your transactions as spending, so don&apos;t enter it there too.
           </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-4">
+        <form className="grid gap-4" onSubmit={handleSubmit}>
           <div className="grid gap-1">
             <Label htmlFor="payment-amount">Amount (₹)</Label>
             <Input
               id="payment-amount"
               type="number"
-              min="0"
+              min="0.01"
               step="0.01"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
+              required
             />
           </div>
           <div className="grid gap-1">
@@ -111,6 +119,7 @@ export function RecordPaymentDialog({
               max={today()}
               value={paidOn}
               onChange={(e) => setPaidOn(e.target.value)}
+              required
             />
           </div>
           <div className="grid gap-1">
@@ -122,10 +131,10 @@ export function RecordPaymentDialog({
               onChange={(e) => setNote(e.target.value)}
             />
           </div>
-          <Button onClick={handleSubmit} disabled={saving}>
+          <Button type="submit" disabled={saving}>
             {saving ? "Recording…" : "Record Payment"}
           </Button>
-        </div>
+        </form>
       </DialogContent>
     </Dialog>
   );

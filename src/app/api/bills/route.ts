@@ -3,6 +3,7 @@ import { pool } from "@/lib/db";
 import { nextDueDate, today } from "@/lib/billSchedule";
 import { BILL_COLUMNS, errorResponse } from "@/lib/billsServer";
 import { recurringBillSchema } from "@/schema/recurringBillSchema";
+import { idempotencyKeySchema } from "@/schema/savingsSchema";
 
 export async function GET(req: Request) {
   try {
@@ -39,14 +40,28 @@ export async function POST(req: Request) {
       );
     }
 
+    // Becomes the row id, as in POST /api/expenses, so a double submit or a
+    // retry after a lost reply stores one bill.
+    const key = idempotencyKeySchema.safeParse(
+      req.headers.get("idempotency-key") ?? undefined,
+    );
+    if (!key.success) {
+      return Response.json(
+        { success: false, error: "Idempotency-Key must be a UUID v4" },
+        { status: 400 },
+      );
+    }
+    const id = key.data ?? crypto.randomUUID();
+
     const { name, category, amount, frequency, startDate } = result.data;
     const bill = await pool.query(
       `INSERT INTO recurring_bills
          (id, user_id, name, category, amount, frequency, start_date, next_due_date)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       ON CONFLICT (id) DO NOTHING
        RETURNING ${BILL_COLUMNS}`,
       [
-        crypto.randomUUID(),
+        id,
         user.id,
         name,
         category || null,
@@ -57,7 +72,21 @@ export async function POST(req: Request) {
       ],
     );
 
-    return Response.json({ success: true, bill: bill.rows[0] }, { status: 201 });
+    if (bill.rows.length > 0) {
+      return Response.json({ success: true, bill: bill.rows[0] }, { status: 201 });
+    }
+
+    const existing = await pool.query(
+      `SELECT ${BILL_COLUMNS} FROM recurring_bills WHERE id = $1 AND user_id = $2`,
+      [id, user.id],
+    );
+    if (existing.rows.length > 0) {
+      return Response.json({ success: true, replayed: true, bill: existing.rows[0] });
+    }
+    return Response.json(
+      { success: false, error: "Idempotency key conflict" },
+      { status: 409 },
+    );
   } catch (error) {
     return errorResponse(error);
   }

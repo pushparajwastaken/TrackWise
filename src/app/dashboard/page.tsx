@@ -6,10 +6,12 @@ import { BudgetLeft } from "@/components/Dashboard/budgetLeft";
 import { CategoricalData } from "@/components/Dashboard/categoricalComparisons";
 import { Expenses } from "@/components/Dashboard/expenses";
 import { WeeklyComparisons } from "@/components/Dashboard/weeklyComparisons";
+import { getApiErrorMessage } from "@/lib/apiErrorMessage";
 import API from "@/lib/axios";
 import type { ExpenseRow } from "@/lib/expenseColumns";
 import { CalendarDays } from "lucide-react";
 import Link from "next/link";
+import { toast } from "sonner";
 
 export type DashboardData = {
   budget: number;
@@ -32,23 +34,32 @@ export default function Dashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const refresh = useCallback(async () => {
+  // State is only set in promise callbacks, so the effect below never sets it
+  // synchronously; `loading` already starts as true.
+  const load = useCallback(
+    () =>
+      API.get("/api/dashboard")
+        .then((res) => {
+          if (res.data?.success === false) throw new Error(res.data.error);
+          setData(res.data);
+        })
+        .catch((error) => {
+          // Without this the page just shows ₹0 everywhere, as if it were empty.
+          toast("Couldn't load your dashboard", { description: getApiErrorMessage(error) });
+          setData(null);
+        })
+        .finally(() => setLoading(false)),
+    [],
+  );
+
+  const refresh = () => {
     setLoading(true);
-    try {
-      const res = await API.get("/api/dashboard");
-      if (res.data?.success === false) throw new Error(res.data.error);
-      setData(res.data);
-    } catch (err) {
-      console.error(err);
-      setData(null);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    load();
+  };
 
   useEffect(() => {
-    refresh();
-  }, [refresh]);
+    load();
+  }, [load]);
 
   return (
     <div className="dashboard-container font-mono min-h-screen w-full">

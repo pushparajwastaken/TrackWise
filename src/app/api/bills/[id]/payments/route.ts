@@ -4,11 +4,14 @@ import { pool, withTransaction } from "@/lib/db";
 import { dayAfter, nextDueDate, today, type BillFrequency } from "@/lib/billSchedule";
 import { evaluatePayment, toCents } from "@/lib/billPayments";
 import { PAYMENT_COLUMNS, errorResponse, notFound } from "@/lib/billsServer";
+import { normalizeCategoryFor } from "@/lib/categories";
 import { billPaymentSchema } from "@/schema/billPaymentSchema";
 
 type Params = { params: Promise<{ id: string }> };
 
 const UNIQUE_VIOLATION = "23505";
+// A bill's category is free text; one that is not a known category falls here.
+const BILL_CATEGORY = "Bills & Utilities";
 
 // Payment history for a bill, newest first. Works for archived bills too,
 // so history stays visible after a bill is archived.
@@ -40,6 +43,7 @@ type Outcome =
   | { kind: "notFound" }
   | { kind: "invalid"; error: string }
   | { kind: "keyConflict" }
+  | { kind: "stale" }
   | { kind: "replayed"; payment: unknown }
   | { kind: "created"; payment: unknown; nextDueDate: string };
 
@@ -60,7 +64,7 @@ export async function POST(req: Request, { params }: Params) {
         { status: 400 },
       );
     }
-    const { amount, paidOn, note, idempotencyKey } = parsed.data;
+    const { amount, paidOn, note, idempotencyKey, expectedDueDate } = parsed.data;
     if (paidOn > today()) {
       return Response.json(
         { success: false, error: "Payment date cannot be in the future" },
@@ -70,7 +74,7 @@ export async function POST(req: Request, { params }: Params) {
 
     const outcome = await withTransaction<Outcome>(async (client) => {
       const billResult = await client.query(
-        `SELECT amount, frequency, start_date::text AS start_date,
+        `SELECT name, category, amount, frequency, start_date::text AS start_date,
                 next_due_date::text AS next_due_date
          FROM recurring_bills
          WHERE id = $1 AND user_id = $2 AND is_active
@@ -79,6 +83,8 @@ export async function POST(req: Request, { params }: Params) {
       );
       if (billResult.rows.length === 0) return { kind: "notFound" };
       const bill = billResult.rows[0] as {
+        name: string;
+        category: string | null;
         amount: string;
         frequency: BillFrequency;
         start_date: string;
@@ -97,6 +103,12 @@ export async function POST(req: Request, { params }: Params) {
         return prior.rows[0].bill_id === id
           ? { kind: "replayed", payment: prior.rows[0] }
           : { kind: "keyConflict" };
+      }
+
+      // Checked after the replay lookup: a retry of the payment that moved the
+      // due date must still get its original row back.
+      if (expectedDueDate && expectedDueDate !== bill.next_due_date) {
+        return { kind: "stale" };
       }
 
       const billCents = toCents(bill.amount);
@@ -147,6 +159,23 @@ export async function POST(req: Request, { params }: Params) {
         ],
       );
 
+      // The payment is also spending, so it counts in the dashboard and budgets.
+      // It shares the payment's id and transaction: a replay returns above, so
+      // there is never a second one. From here on it is an ordinary transaction;
+      // editing or deleting it does not change the bill's payment history.
+      await client.query(
+        `INSERT INTO expenses (id, user_id, category, amount, description, expense_date, type)
+         VALUES ($1, $2, $3, $4, $5, $6, 'expense')`,
+        [
+          payment.rows[0].id,
+          user.id,
+          normalizeCategoryFor("expense", bill.category) ?? BILL_CATEGORY,
+          amount,
+          bill.name,
+          paidOn,
+        ],
+      );
+
       let nextDue = period;
       if (decision.status === "paid") {
         nextDue = followingDueDate(period);
@@ -166,6 +195,14 @@ export async function POST(req: Request, { params }: Params) {
       case "keyConflict":
         return Response.json(
           { success: false, error: "This idempotency key was already used for another bill" },
+          { status: 409 },
+        );
+      case "stale":
+        return Response.json(
+          {
+            success: false,
+            error: "This bill's due date has changed since you opened it. Check the bill and try again.",
+          },
           { status: 409 },
         );
       case "replayed":

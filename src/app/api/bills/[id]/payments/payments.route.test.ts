@@ -72,12 +72,106 @@ describe.skipIf(!TEST_DB)("bill payments API (Postgres)", () => {
   });
 
   beforeEach(async () => {
-    await db.pool.query("DELETE FROM bill_payments; DELETE FROM recurring_bills;");
+    await db.pool.query(
+      "DELETE FROM expenses; DELETE FROM bill_payments; DELETE FROM recurring_bills;",
+    );
     as(alice);
   });
 
   afterAll(async () => {
     await db?.pool.end();
+  });
+
+  it("refuses a payment when the due date moved after the form was opened", async () => {
+    const billId = await createBill();
+    const expectedDueDate = "2027-01-05";
+    expect((await pay(billId, { expectedDueDate })).status).toBe(201);
+
+    // A second tab still showing the January period must not pay February.
+    const stale = await pay(billId, { expectedDueDate });
+    expect(stale.status).toBe(409);
+    expect((await stale.json()).error).toMatch(/due date has changed/i);
+    expect(await paymentCount()).toBe(1);
+    expect(await currentBill(billId)).toMatchObject({ next_due_date: "2027-02-05" });
+  });
+
+  it("still replays a retried payment after that payment moved the due date", async () => {
+    const billId = await createBill();
+    const body = { expectedDueDate: "2027-01-05", idempotencyKey: crypto.randomUUID() };
+    expect((await pay(billId, body)).status).toBe(201);
+    expect((await pay(billId, body)).status).toBe(200);
+    expect(await paymentCount()).toBe(1);
+  });
+
+  it("keeps the amount already paid when the first due date changes", async () => {
+    const billId = await createBill();
+    await pay(billId, { amount: 5000 });
+    await bill.PATCH(
+      new Request("http://test", {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: "Rent",
+          amount: 15000,
+          frequency: "monthly",
+          startDate: "2027-01-10",
+        }),
+      }),
+      params(billId),
+    );
+
+    expect(await listed(billId)).toMatchObject({
+      next_due_date: "2027-01-10",
+      period_paid: "5000.00",
+    });
+    expect((await pay(billId, { amount: 10000.01 })).status).toBe(400);
+  });
+
+  const spending = async () =>
+    (
+      await db.pool.query(
+        `SELECT id, user_id, type, category, amount, description, expense_date::text AS expense_date
+         FROM expenses ORDER BY amount`,
+      )
+    ).rows;
+
+  it("adds each payment to the user's spending, once even when retried", async () => {
+    const billId = await createBill();
+    const idempotencyKey = crypto.randomUUID();
+    const first = await (await pay(billId, { amount: 5000, idempotencyKey })).json();
+    await pay(billId, { amount: 5000, idempotencyKey });
+    await pay(billId, { amount: 10000 });
+
+    const rows = await spending();
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toEqual({
+      id: first.payment.id,
+      user_id: alice,
+      type: "expense",
+      category: "Bills & Utilities",
+      amount: "5000.00",
+      description: "Rent",
+      expense_date: "2026-12-05",
+    });
+  });
+
+  it("uses the bill's own category for the spending when it is a known one", async () => {
+    const res = await bills.POST(
+      request({
+        name: "Flat",
+        category: "rent",
+        amount: 100,
+        frequency: "monthly",
+        startDate: "2027-01-05",
+      }),
+    );
+    await pay((await res.json()).bill.id, { amount: 100 });
+    expect(await spending()).toMatchObject([{ category: "Housing" }]);
+  });
+
+  it("adds no spending when the payment is refused", async () => {
+    const billId = await createBill();
+    expect((await pay(billId, { amount: 15000.01 })).status).toBe(400);
+    expect(await spending()).toEqual([]);
   });
 
   it("records a full payment, marks it paid and advances the due date", async () => {

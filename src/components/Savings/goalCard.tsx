@@ -90,12 +90,15 @@ export const GoalCard = ({ goal, onEdit, onDelete, onContributed }: Props) => {
   return (
     <Card>
       <CardHeader className="pb-2">
-        <div className="flex items-start justify-between gap-2">
+        {/* min-w-0: a long name is cut short instead of pushing the buttons out of the card. */}
+        <div className="flex min-w-0 items-start justify-between gap-2">
           <CardTitle className="text-base flex items-center gap-2 min-w-0">
             <PiggyBank className="h-4 w-4 shrink-0" />
-            <span className="truncate">{goal.name}</span>
+            <span className="truncate" title={goal.name}>
+              {goal.name}
+            </span>
           </CardTitle>
-          <div className="flex gap-2">
+          <div className="flex shrink-0 gap-2">
             <Button
               size="icon"
               variant="outline"

@@ -67,6 +67,7 @@ type EditForm = {
 export default function ExpensesPage() {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<EntryType | "all">("all");
   const [editTarget, setEditTarget] = useState<Expense | null>(null);
@@ -80,22 +81,32 @@ export default function ExpensesPage() {
     expenseDate: "",
   });
 
-  const fetchExpenses = useCallback(async () => {
+  // State is only set in promise callbacks, so the effect below never sets it
+  // synchronously; `loading` already starts as true.
+  const loadExpenses = useCallback(
+    () =>
+      API.get("/api/expenses")
+        .then((res) => {
+          if (res.data?.success === false) throw new Error(res.data.error);
+          setExpenses(res.data.expenses ?? []);
+          setLoadFailed(false);
+        })
+        .catch((error) => {
+          setLoadFailed(true);
+          toast("Failed to load transactions", { description: getApiErrorMessage(error) });
+        })
+        .finally(() => setLoading(false)),
+    [],
+  );
+
+  const fetchExpenses = () => {
     setLoading(true);
-    try {
-      const res = await API.get("/api/expenses");
-      if (res.data?.success === false) throw new Error(res.data.error);
-      setExpenses(res.data.expenses ?? []);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    loadExpenses();
+  };
 
   useEffect(() => {
-    fetchExpenses();
-  }, [fetchExpenses]);
+    loadExpenses();
+  }, [loadExpenses]);
 
   const openEdit = (expense: Expense) => {
     setEditTarget(expense);
@@ -221,6 +232,15 @@ export default function ExpensesPage() {
                 {Array.from({ length: 8 }).map((_, i) => (
                   <Skeleton key={i} className="h-10 w-full" />
                 ))}
+              </div>
+            ) : loadFailed && expenses.length === 0 ? (
+              <div className="flex flex-col items-center gap-3 py-10" role="alert">
+                <p className="text-sm text-muted-foreground">
+                  Couldn&apos;t load your transactions.
+                </p>
+                <Button variant="outline" onClick={fetchExpenses}>
+                  Try again
+                </Button>
               </div>
             ) : filtered.length === 0 ? (
               <p className="text-sm text-muted-foreground text-center py-10">

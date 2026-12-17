@@ -46,25 +46,33 @@ export default function SavingsPage() {
     contributions: [],
   });
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<SavingsGoal | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SavingsGoal | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    loadSavings()
-      .then((loaded) => active && setSavings(loaded))
-      .catch(showLoadError)
-      .finally(() => active && setLoading(false));
-    return () => {
-      active = false;
-    };
-  }, []);
+  // Runs on first load, after every change, and from "Try again".
+  const refresh = useCallback(
+    () =>
+      loadSavings()
+        .then((loaded) => {
+          setSavings(loaded);
+          setLoadFailed(false);
+        })
+        .catch((error) => {
+          setLoadFailed(true);
+          showLoadError(error);
+        })
+        .finally(() => setLoading(false)),
+    [],
+  );
 
-  // Re-fetch after a create, edit, contribution or delete.
-  const refresh = useCallback(() => {
-    loadSavings().then(setSavings).catch(showLoadError);
-  }, []);
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  // A failed load must not look like an account with no savings.
+  const nothingLoaded = loadFailed && goals.length === 0;
 
   const openCreate = () => {
     setEditTarget(null);
@@ -123,6 +131,17 @@ export default function SavingsPage() {
               <Skeleton key={i} className="h-44 w-full" />
             ))}
           </div>
+        ) : nothingLoaded ? (
+          <Card>
+            <CardContent>
+              <div className="flex flex-col items-center gap-3 py-10" role="alert">
+                <p className="text-sm text-muted-foreground">Couldn&apos;t load your savings.</p>
+                <Button variant="outline" onClick={refresh}>
+                  Try again
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
         ) : goals.length === 0 ? (
           <Card>
             <CardContent>
@@ -145,7 +164,9 @@ export default function SavingsPage() {
           </div>
         )}
 
-        <SavingsHistory contributions={contributions} goals={goals} loading={loading} />
+        {!nothingLoaded && (
+          <SavingsHistory contributions={contributions} goals={goals} loading={loading} />
+        )}
       </div>
 
       <GoalFormDialog

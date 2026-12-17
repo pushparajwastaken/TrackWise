@@ -3,17 +3,6 @@
 import { signIn } from "next-auth/react";
 
 export const Navbar = () => {
-  const links = [
-    {
-      title: "Features",
-      href: "#features",
-    },
-    {
-      title: "Dashboard",
-      href: "#dashboard",
-    },
-  ];
-
   return (
     <nav className="navbar-root">
       <div className="logo">TrackWise</div>

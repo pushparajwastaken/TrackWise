@@ -79,6 +79,25 @@ describe.skipIf(!TEST_DB)("savings API (Postgres)", () => {
     ]);
   });
 
+  it("stores a double-submitted goal and its starting balance once", async () => {
+    const key = crypto.randomUUID();
+    const submit = () =>
+      goals.POST(
+        request(
+          { name: "Trip", targetAmount: 1000, deadline: "2099-01-01", initialAmount: 100 },
+          { "Idempotency-Key": key },
+        ),
+      );
+    const results = await Promise.all([submit(), submit()]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 201]);
+    expect(await list()).toMatchObject([{ id: key, progress: { savedAmount: 100 } }]);
+    expect(await history()).toHaveLength(1);
+
+    as(bob);
+    expect((await submit()).status).toBe(409);
+    expect(await list()).toEqual([]);
+  });
+
   it("stores a retried contribution once and returns the original", async () => {
     const id = await createGoal();
     const key = crypto.randomUUID();

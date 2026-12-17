@@ -97,12 +97,17 @@ export async function listGoals(db: Queryable, userId: string, today: string) {
   return result.rows.map((row) => toGoal(row, today));
 }
 
-/** Creates the goal and, if given, its starting balance in one transaction. */
+/**
+ * Creates the goal and, if given, its starting balance in one transaction.
+ * `id` is the client's idempotency key when one was sent; reusing it fails with
+ * a unique violation, which the route turns into a replay of the saved goal.
+ */
 export async function createGoal(
   db: Db,
   userId: string,
   input: CreateGoalInput,
   today: string,
+  id: string = crypto.randomUUID(),
 ): Promise<SavingsGoal> {
   const client = await db.connect();
   try {
@@ -113,7 +118,7 @@ export async function createGoal(
       VALUES ($1, $2, $3, $4, $5)
       RETURNING ${GOAL_COLUMNS}
       `,
-      [crypto.randomUUID(), userId, input.name, input.targetAmount, input.deadline],
+      [id, userId, input.name, input.targetAmount, input.deadline],
     );
     const goalRow = inserted.rows[0];
     const initialAmount = input.initialAmount ?? 0;

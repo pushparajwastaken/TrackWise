@@ -50,10 +50,11 @@ import {
   type BillFrequency,
   type BillStatus,
 } from "@/lib/billSchedule";
-import { Archive, History, Pencil, Plus, Wallet } from "lucide-react";
+import { isAxiosError } from "axios";
+import { Archive, ArchiveRestore, History, Pencil, Plus, Wallet } from "lucide-react";
 import { signOut } from "next-auth/react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 type Bill = {
@@ -107,17 +108,31 @@ export default function BillsPage() {
   const [archiveTarget, setArchiveTarget] = useState<Bill | null>(null);
   const [payTarget, setPayTarget] = useState<Bill | null>(null);
   const [historyTarget, setHistoryTarget] = useState<Bill | null>(null);
-  const [form, setForm] = useState<BillForm>(EMPTY_FORM);
+  const [form, setFormState] = useState<BillForm>(EMPTY_FORM);
+  const [showArchived, setShowArchived] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  // One key per new bill: a retry after a lost reply reuses it, so the server
+  // stores the bill once. Editing the form means a new bill, so a new key.
+  const idempotencyKey = useRef<string | null>(null);
+
+  const setForm = (next: BillForm) => {
+    idempotencyKey.current = null;
+    setFormState(next);
+  };
 
   // Skeleton shows only on first load (initial state); refreshes keep the table visible.
   // State is only set in promise callbacks, never synchronously in the effect.
   const fetchBills = useCallback(
     () =>
-      API.get("/api/bills")
-        .then((res) => setBills(res.data.bills ?? []))
-        .catch((error) =>
-          toast("Failed to load bills", { description: getApiErrorMessage(error) }),
-        )
+      API.get("/api/bills?include=archived")
+        .then((res) => {
+          setBills(res.data.bills ?? []);
+          setLoadFailed(false);
+        })
+        .catch((error) => {
+          setLoadFailed(true);
+          toast("Failed to load bills", { description: getApiErrorMessage(error) });
+        })
         .finally(() => setLoading(false)),
     [],
   );
@@ -142,8 +157,9 @@ export default function BillsPage() {
     setEditing(bill);
   };
 
-  const handleSave = async () => {
-    if (!editing) return;
+  const handleSave = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!editing || saving) return;
     const payload = {
       name: form.name,
       category: form.category || undefined,
@@ -154,7 +170,10 @@ export default function BillsPage() {
     setSaving(true);
     try {
       if (editing === "new") {
-        await API.post("/api/bills", payload);
+        idempotencyKey.current ??= crypto.randomUUID();
+        await API.post("/api/bills", payload, {
+          headers: { "Idempotency-Key": idempotencyKey.current },
+        });
         toast("Bill added");
       } else {
         await API.patch(`/api/bills/${editing.id}`, payload);
@@ -163,6 +182,11 @@ export default function BillsPage() {
       setEditing(null);
       fetchBills();
     } catch (error) {
+      // 4xx = rejected outright, so the key is done; keep it for network/5xx retries.
+      const status = isAxiosError(error) ? error.response?.status : undefined;
+      if (status !== undefined && status >= 400 && status < 500) {
+        idempotencyKey.current = null;
+      }
       toast("Failed to save bill", { description: getApiErrorMessage(error) });
     } finally {
       setSaving(false);
@@ -181,7 +205,18 @@ export default function BillsPage() {
     }
   };
 
+  const handleRestore = async (bill: Bill) => {
+    try {
+      await API.post(`/api/bills/${bill.id}/restore`);
+      toast("Bill restored", { description: bill.name });
+      fetchBills();
+    } catch (error) {
+      toast("Failed to restore bill", { description: getApiErrorMessage(error) });
+    }
+  };
+
   const todayDate = today();
+  const visibleBills = bills.filter((bill) => bill.is_active !== showArchived);
 
   return (
     <div className="dashboard-container font-mono min-h-screen">
@@ -207,10 +242,15 @@ export default function BillsPage() {
         <Card>
           <CardHeader>
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <CardTitle>Recurring Bills</CardTitle>
-              <Button onClick={openAdd}>
-                <Plus className="h-4 w-4" /> Add Bill
-              </Button>
+              <CardTitle>{showArchived ? "Archived Bills" : "Recurring Bills"}</CardTitle>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" onClick={() => setShowArchived(!showArchived)}>
+                  {showArchived ? "Show active" : "Show archived"}
+                </Button>
+                <Button onClick={openAdd}>
+                  <Plus className="h-4 w-4" /> Add Bill
+                </Button>
+              </div>
             </div>
           </CardHeader>
           <CardContent className="px-2 sm:px-6">
@@ -220,9 +260,16 @@ export default function BillsPage() {
                   <Skeleton key={i} className="h-10 w-full" />
                 ))}
               </div>
-            ) : bills.length === 0 ? (
+            ) : loadFailed && bills.length === 0 ? (
+              <div className="flex flex-col items-center gap-3 py-10" role="alert">
+                <p className="text-sm text-muted-foreground">Couldn&apos;t load your bills.</p>
+                <Button variant="outline" onClick={fetchBills}>
+                  Try again
+                </Button>
+              </div>
+            ) : visibleBills.length === 0 ? (
               <p className="text-sm text-muted-foreground text-center py-10">
-                No recurring bills yet.
+                {showArchived ? "No archived bills." : "No recurring bills yet."}
               </p>
             ) : (
               <div className="overflow-x-auto">
@@ -238,7 +285,7 @@ export default function BillsPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {bills.map((bill) => {
+                    {visibleBills.map((bill) => {
                       const status = STATUS_STYLE[billStatus(bill.next_due_date, todayDate)];
                       const paidCents = toCents(bill.period_paid);
                       const isPartial =
@@ -266,23 +313,33 @@ export default function BillsPage() {
                           </TableCell>
                           <TableCell>{formatYmd(bill.next_due_date)}</TableCell>
                           <TableCell>
+                            {/* Both can apply: a part-paid bill can still be overdue. */}
                             <span
-                              className={`rounded px-2 py-0.5 text-xs font-medium ${status.className}`}
+                              className={`rounded px-2 py-0.5 text-xs font-medium ${
+                                bill.is_active ? status.className : "bg-muted text-muted-foreground"
+                              }`}
                             >
-                              {isPartial ? "Partially paid" : status.label}
+                              {bill.is_active ? status.label : "Archived"}
                             </span>
+                            {isPartial && (
+                              <span className="mt-1 block text-xs text-muted-foreground">
+                                Partially paid
+                              </span>
+                            )}
                           </TableCell>
                           <TableCell>
                             <div className="flex items-center gap-2 justify-end">
-                              <Button
-                                size="icon"
-                                variant="outline"
-                                className="h-8 w-8"
-                                onClick={() => setPayTarget(bill)}
-                                aria-label={`Record payment for ${bill.name}`}
-                              >
-                                <Wallet className="h-4 w-4" />
-                              </Button>
+                              {bill.is_active && (
+                                <Button
+                                  size="icon"
+                                  variant="outline"
+                                  className="h-8 w-8"
+                                  onClick={() => setPayTarget(bill)}
+                                  aria-label={`Record payment for ${bill.name}`}
+                                >
+                                  <Wallet className="h-4 w-4" />
+                                </Button>
+                              )}
                               <Button
                                 size="icon"
                                 variant="outline"
@@ -292,24 +349,38 @@ export default function BillsPage() {
                               >
                                 <History className="h-4 w-4" />
                               </Button>
-                              <Button
-                                size="icon"
-                                variant="outline"
-                                className="h-8 w-8"
-                                onClick={() => openEdit(bill)}
-                                aria-label={`Edit ${bill.name}`}
-                              >
-                                <Pencil className="h-4 w-4" />
-                              </Button>
-                              <Button
-                                size="icon"
-                                variant="outline"
-                                className="h-8 w-8"
-                                onClick={() => setArchiveTarget(bill)}
-                                aria-label={`Archive ${bill.name}`}
-                              >
-                                <Archive className="h-4 w-4" />
-                              </Button>
+                              {bill.is_active ? (
+                                <>
+                                  <Button
+                                    size="icon"
+                                    variant="outline"
+                                    className="h-8 w-8"
+                                    onClick={() => openEdit(bill)}
+                                    aria-label={`Edit ${bill.name}`}
+                                  >
+                                    <Pencil className="h-4 w-4" />
+                                  </Button>
+                                  <Button
+                                    size="icon"
+                                    variant="outline"
+                                    className="h-8 w-8"
+                                    onClick={() => setArchiveTarget(bill)}
+                                    aria-label={`Archive ${bill.name}`}
+                                  >
+                                    <Archive className="h-4 w-4" />
+                                  </Button>
+                                </>
+                              ) : (
+                                <Button
+                                  size="icon"
+                                  variant="outline"
+                                  className="h-8 w-8"
+                                  onClick={() => handleRestore(bill)}
+                                  aria-label={`Restore ${bill.name}`}
+                                >
+                                  <ArchiveRestore className="h-4 w-4" />
+                                </Button>
+                              )}
                             </div>
                           </TableCell>
                         </TableRow>
@@ -328,7 +399,7 @@ export default function BillsPage() {
           <DialogHeader>
             <DialogTitle>{editing === "new" ? "Add Bill" : "Edit Bill"}</DialogTitle>
           </DialogHeader>
-          <div className="grid gap-4">
+          <form className="grid gap-4" onSubmit={handleSave}>
             <div className="grid gap-1">
               <Label htmlFor="bill-name">Name</Label>
               <Input
@@ -385,10 +456,10 @@ export default function BillsPage() {
                 onChange={(e) => setForm({ ...form, startDate: e.target.value })}
               />
             </div>
-            <Button onClick={handleSave} disabled={saving}>
+            <Button type="submit" disabled={saving}>
               {saving ? "Saving…" : editing === "new" ? "Add Bill" : "Save Changes"}
             </Button>
-          </div>
+          </form>
         </DialogContent>
       </Dialog>
 
@@ -421,7 +492,7 @@ export default function BillsPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Archive {archiveTarget?.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              It will no longer appear in your bills list. Its record is kept, not deleted.
+              It moves to your archived bills, where you can see its payments or restore it.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

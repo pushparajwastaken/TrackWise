@@ -158,6 +158,41 @@ describe.skipIf(!TEST_DB)("recurring bills API (Postgres)", () => {
     expect((await item.PATCH(json("PATCH", body), params(bill.id))).status).toBe(404);
   });
 
+  it("restores an archived bill, for its owner only", async () => {
+    const restore = await import("./[id]/restore/route");
+    const bill = await create();
+    await item.DELETE(new Request("http://test"), params(bill.id));
+
+    as(bob);
+    expect((await restore.POST(new Request("http://test"), params(bill.id))).status).toBe(404);
+
+    as(alice);
+    expect((await restore.POST(new Request("http://test"), params(bill.id))).status).toBe(200);
+    expect(await list()).toMatchObject([{ id: bill.id, is_active: true }]);
+    // Already active, so there is nothing left to restore.
+    expect((await restore.POST(new Request("http://test"), params(bill.id))).status).toBe(404);
+  });
+
+  it("stores a double-submitted bill once", async () => {
+    const key = crypto.randomUUID();
+    const submit = () => {
+      const req = json("POST", {
+        name: "Rent",
+        amount: 15000,
+        frequency: "monthly",
+        startDate: "2027-01-05",
+      });
+      req.headers.set("Idempotency-Key", key);
+      return collection.POST(req);
+    };
+    const results = await Promise.all([submit(), submit()]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 201]);
+    expect(await list()).toHaveLength(1);
+
+    as(bob);
+    expect((await submit()).status).toBe(409);
+  });
+
   it("returns 404 for a non-UUID id instead of a database error", async () => {
     expect((await item.DELETE(new Request("http://test"), params("not-a-uuid"))).status).toBe(404);
   });

@@ -12,7 +12,8 @@ import API from "@/lib/axios";
 import { getApiErrorMessage } from "@/lib/apiErrorMessage";
 import { todayLocal } from "@/lib/localDate";
 import type { SavingsGoal } from "@/lib/savingsGoals";
-import { useState } from "react";
+import { isAxiosError } from "axios";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 type Props = {
@@ -30,6 +31,9 @@ export const GoalFormDialog = ({ open, onOpenChange, goal, onSaved }: Props) => 
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
   const [lastOpen, setLastOpen] = useState(false);
+  // Retrying the same goal after a lost reply reuses its key, so the server
+  // stores it once. Any change to the goal gets a new key.
+  const lastAttempt = useRef<{ payload: string; key: string } | null>(null);
 
   // Reset the form each time the dialog opens.
   if (open !== lastOpen) {
@@ -50,6 +54,7 @@ export const GoalFormDialog = ({ open, onOpenChange, goal, onSaved }: Props) => 
 
   const onSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (saving) return;
     setSaving(true);
     try {
       const body = {
@@ -61,17 +66,28 @@ export const GoalFormDialog = ({ open, onOpenChange, goal, onSaved }: Props) => 
         await API.patch(`/api/savings-goals/${goal.id}`, body);
         toast("Goal updated");
       } else {
-        await API.post("/api/savings-goals", {
+        const newGoal = {
           ...body,
           ...(form.initialAmount
             ? { initialAmount: Number(form.initialAmount) }
             : {}),
+        };
+        const payload = JSON.stringify(newGoal);
+        if (lastAttempt.current?.payload !== payload) {
+          lastAttempt.current = { payload, key: crypto.randomUUID() };
+        }
+        await API.post("/api/savings-goals", newGoal, {
+          headers: { "Idempotency-Key": lastAttempt.current.key },
         });
+        lastAttempt.current = null;
         toast("Goal created", { description: form.name });
       }
       onOpenChange(false);
       onSaved();
     } catch (error) {
+      // 4xx = rejected outright, so the key is done; keep it for network/5xx retries.
+      const status = isAxiosError(error) ? error.response?.status : undefined;
+      if (status !== undefined && status >= 400 && status < 500) lastAttempt.current = null;
       toast(isEdit ? "Failed to update goal" : "Failed to create goal", {
         description: getApiErrorMessage(error),
       });
