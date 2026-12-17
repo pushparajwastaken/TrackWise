@@ -19,7 +19,7 @@ const routeSql = readdirSync(new URL("src/app/api/", root), { recursive: true, e
 
 test("every SUM over expenses is limited to one entry type", () => {
   const sums = routeSql.filter(({ sql }) => /\bSUM\(/i.test(sql));
-  assert.equal(sums.length, 4, "weekly, category, month, today");
+  assert.equal(sums.length, 5, "weekly, category, month, today, category budgets");
   for (const { path, sql } of sums) {
     const unfiltered = sql.replace(/SUM\([^)]*\) FILTER \(WHERE e\.type = '(expense|income)'\)/g, "");
     assert.ok(
@@ -53,6 +53,11 @@ const categoryLists = (sql: string) =>
 
 test("the migration's category lists match categories.ts", () => {
   assert.deepEqual(categoryLists(up), [[...EXPENSE_CATEGORIES], [...INCOME_CATEGORIES]]);
+});
+
+test("the category budgets table accepts exactly the expense categories", () => {
+  const sql = read("db/migrations/20261217_category_budgets.up.sql");
+  assert.deepEqual(categoryLists(sql), [[...EXPENSE_CATEGORIES]]);
 });
 
 test("the down migration restores the expense-only list and refuses income rows first", () => {

@@ -23,6 +23,8 @@ type Props = {
   onOpenChange?: (open: boolean) => void;
   /** Shown while value is "" (e.g. after a reset, or a legacy category to re-pick). */
   placeholder?: string;
+  /** Categories to leave out of the list. */
+  exclude?: readonly string[];
   invalid?: boolean;
   triggerRef?: Ref<HTMLButtonElement>;
   "aria-describedby"?: string;
@@ -37,6 +39,7 @@ export const CategorySelect = ({
   onChange,
   onOpenChange,
   placeholder = CATEGORY_PLACEHOLDER,
+  exclude = [],
   invalid,
   triggerRef,
   "aria-describedby": describedBy,
@@ -53,11 +56,13 @@ export const CategorySelect = ({
       <SelectValue placeholder={placeholder} />
     </SelectTrigger>
     <SelectContent>
-      {categoriesFor(type).map((category) => (
-        <SelectItem key={category} value={category}>
-          {category}
-        </SelectItem>
-      ))}
+      {categoriesFor(type)
+        .filter((category) => !exclude.includes(category))
+        .map((category) => (
+          <SelectItem key={category} value={category}>
+            {category}
+          </SelectItem>
+        ))}
     </SelectContent>
   </Select>
 );

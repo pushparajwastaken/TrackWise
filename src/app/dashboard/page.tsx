@@ -4,6 +4,7 @@ import { signOut } from "next-auth/react";
 import { AddExpense } from "@/components/Dashboard/addExepnse";
 import { BudgetLeft } from "@/components/Dashboard/budgetLeft";
 import { CategoricalData } from "@/components/Dashboard/categoricalComparisons";
+import { CategoryBudgets } from "@/components/Dashboard/CategoryBudgets";
 import { Expenses } from "@/components/Dashboard/expenses";
 import { WeeklyComparisons } from "@/components/Dashboard/weeklyComparisons";
 import { getApiErrorMessage } from "@/lib/apiErrorMessage";
@@ -33,6 +34,8 @@ export type DashboardData = {
 export default function Dashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
+  // Tells the category budgets card, which loads its own data, to reload.
+  const [version, setVersion] = useState(0);
 
   // State is only set in promise callbacks, so the effect below never sets it
   // synchronously; `loading` already starts as true.
@@ -54,6 +57,7 @@ export default function Dashboard() {
 
   const refresh = () => {
     setLoading(true);
+    setVersion((v) => v + 1);
     load();
   };
 
@@ -108,6 +112,8 @@ export default function Dashboard() {
             <Expenses data={data} loading={loading} onRefresh={refresh} />
           </div>
         </div>
+
+        <CategoryBudgets version={version} />
 
         <div className="flex flex-col md:flex-row gap-4">
           <CategoricalData data={data} loading={loading} />

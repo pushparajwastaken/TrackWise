@@ -4,11 +4,7 @@ import { toErrorResponse } from "@/lib/apiError";
 import { EXPENSE_COLUMNS } from "@/lib/expenseColumns";
 import { APP_TIME_ZONE } from "@/lib/localDate";
 import { mergeCategoryTotals } from "@/lib/categories";
-
-// "Today" in the app zone ($2 = APP_TIME_ZONE), independent of the DB server zone.
-const TODAY = `(now() AT TIME ZONE $2::text)::date`;
-// ::timestamp keeps date_trunc off timestamptz, so the DB session zone never matters.
-const MONTH_START = `date_trunc('month', ${TODAY}::timestamp)::date`;
+import { MONTH_START, NEXT_MONTH_START, TODAY } from "@/lib/appDateSql";
 
 export async function GET() {
   try {
@@ -43,7 +39,7 @@ export async function GET() {
   LEFT JOIN expenses e
       ON u.id = e.user_id
       AND e.expense_date >= ${MONTH_START}
-      AND e.expense_date < (${MONTH_START} + interval '1 month')::date
+      AND e.expense_date < ${NEXT_MONTH_START}
   WHERE u.id = $1
   GROUP BY u.budget`,
           [user.id, APP_TIME_ZONE],
