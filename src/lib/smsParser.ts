@@ -87,6 +87,22 @@ const WEAK_PROMO_PATTERN = /\b(?:discount|coupon)\b/i;
 const REMINDER_PATTERN =
   /\bwill\s+be\s+(?:auto[\s-]?)?(?:debited|credited|deducted)\b|\b(?:is|are|falls)\s+due\b|\bdue\s+(?:on|by|date)\b|\bpayment\s+due\b|\bmin(?:imum)?\.?\s+(?:amt|amount)\s+due\b|\boverdue\b|\bplease\s+maintain\s+(?:sufficient\s+)?balance\b/i;
 
+/** A whole clause promising money later. The bound keeps the search linear in practice. */
+const PROMISED_CREDIT_PATTERN =
+  /(?:[^.;]|\.\d){0,200}\bwill\s+be\s+(?:auto[\s-]?)?(?:credited|refunded|reversed)\b(?:[^.;]|\.\d)*/gi;
+
+/**
+ * "Dr."/"Cr." meaning debited/credited: after is/was/been, or before an amount or
+ * an account. Otherwise it may be a doctor ("Dr. Sharma") or a crore ("Rs 1 Cr").
+ */
+const drCr = (letters: string) =>
+  new RegExp(
+    String.raw`\b(?:${letters})\b\.?(?=\s*(?:(?:from|to|by|with|for|in)\s+(?:(?:your|ur|a\/?c|acct|account|VPA)\b|${CUR}|[a-z0-9._-]+@)|${CUR}))`,
+    "gi",
+  );
+const DR_PATTERN = drCr("Dr");
+const CR_PATTERN = drCr("Cr");
+
 /** Phrases describing the counterparty's side of the movement, removed before direction checks. */
 const COUNTERPARTY_PATTERNS: readonly RegExp[] = [
   /\b(?:and\s+)?credited\s+to\s+(?:the\s+)?(?:VPA|beneficiary|payee)\b/gi,
@@ -119,7 +135,7 @@ const NON_TRANSACTION_AMOUNT_PREFIX =
   /(?:\bbal(?:ance)?|\bavl|\bavailable|\blimit|\boutstanding|\bdue)\b[^.]{0,20}$/i;
 
 const ACCOUNT_PATTERN =
-  /\b(?:A\/?c|Acct|Account|Card)\b\.?\s*(?:no\.?|number|ending(?:\s+with)?)?\s*[Xx*.-]*\s*(\d{3,4})\b/i;
+  /\b(?:A\/?c|Acct|Account|Card)\b\.?\s*(?:no\.?|number|ending(?:\s+with)?)?\s*[\dXx*.-]{0,20}?\s*(\d{3,4})\b/i;
 
 const REFERENCE_SOURCE = String.raw`\b(?:UPI\s*)?(?:Ref(?:erence)?\.?\s*(?:No|Number)?\.?|RRN|UTR(?:\s*No\.?)?|UPI)\s*[:#.-]?\s*([A-Z0-9]{8,})`;
 const RAIL_SEGMENT = String.raw`\b(?:IMPS|NEFT|RTGS|UPI)\/(?:[A-Z0-9]{2,3}\/)?`;
@@ -327,9 +343,17 @@ function confidenceFor(
 // Public API
 // ---------------------------------------------------------------------------
 
+/** Rewrites abbreviations the patterns above would misread. */
+function expandAbbreviations(text: string): string {
+  return text
+    .replace(DR_PATTERN, "debited ")
+    .replace(CR_PATTERN, "credited ")
+    .replace(/\b(Pvt|Pte|Mr|Mrs|Ms|Dr)\.\s*(?=[a-z])/gi, "$1 ");
+}
+
 /** Parses one bank SMS. Pure: no I/O, no clock, no shared mutable state. */
 export function parseBankSms(body: string): SmsParseResult {
-  const text = body.replace(/\s+/g, " ").trim();
+  let text = expandAbbreviations(body.replace(/\s+/g, " ").trim());
   if (text.length === 0) return { ok: false, reason: "empty" };
   if (text.length > MAX_SMS_LENGTH) return { ok: false, reason: "too_long" };
   if (isOtp(text)) return { ok: false, reason: "otp" };
@@ -337,6 +361,8 @@ export function parseBankSms(body: string): SmsParseResult {
   if (WEAK_PROMO_PATTERN.test(text) && !CONTEXTUAL_AMOUNT_PATTERNS.some((pattern) => pattern.test(text))) {
     return { ok: false, reason: "promo" };
   }
+  // "… debited. Amount will be credited back in 3 days": only the debit has happened.
+  text = text.replace(PROMISED_CREDIT_PATTERN, " ");
   if (REMINDER_PATTERN.test(text)) return { ok: false, reason: "no_direction" };
 
   const direction = resolveDirection(text);

@@ -11,6 +11,7 @@ export async function proxy(req: NextRequest) {
     (pathname.startsWith("/dashboard") ||
       pathname.startsWith("/expenses") ||
       pathname.startsWith("/bills") ||
+      pathname.startsWith("/import") ||
       pathname.startsWith("/savings")) &&
     !token
   ) {
@@ -30,6 +31,7 @@ export const config = {
     "/dashboard/:path*",
     "/expenses/:path*",
     "/bills/:path*",
+    "/import/:path*",
     "/savings/:path*",
   ],
 };

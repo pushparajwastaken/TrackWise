@@ -8,6 +8,7 @@ Built as the first project in my **30 Projects in 30 Weeks** challenge, TrackWis
 
 * 🔐 Google sign-in
 * 💰 Add, edit and delete spending and income, with suggested categories
+* 💬 Paste bank SMS, review what was read, then add it; duplicates are spotted
 * 🎯 Monthly budget and optional daily limit
 * 🗂️ Optional monthly limit for each spending category
 * 📊 Spending by category and by week
@@ -94,7 +95,7 @@ GitHub Actions runs the same checks on every push to `main` and every pull reque
 db/migrations/       database schema, in order
 public/              icons and the service worker
 src/
-├── app/             pages: dashboard, expenses, bills, savings
+├── app/             pages: dashboard, expenses, import, bills, savings
 │   └── api/         route handlers and their tests
 ├── components/      UI, grouped by feature
 ├── lib/             money, dates, categories, bills, savings, database

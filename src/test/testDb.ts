@@ -15,7 +15,7 @@ export async function resetTestDb(pool: Pool, userIds: string[]) {
 
   await pool.query(`
     DROP TABLE IF EXISTS bill_payments, recurring_bills, savings_contributions,
-      savings_goals, category_budgets, expense_category_backup, expenses, users CASCADE;
+      savings_goals, category_budgets, import_candidates,expense_category_backup, expenses, users CASCADE;
   `);
   const files = readdirSync(MIGRATIONS).filter((name) => name.endsWith(".up.sql")).sort();
   for (const file of files) {

@@ -20,6 +20,7 @@ import {
 } from "@/lib/money";
 import { todayLocal } from "@/lib/localDate";
 import { CategorySelect } from "@/components/CategorySelect";
+import { ImportLink } from "@/components/Dashboard/ImportLink";
 import { EntryTypeToggle } from "@/components/EntryType";
 import { normalizeCategoryFor } from "@/lib/categories";
 import { suggestCategoryFor } from "@/lib/categorySuggest";
@@ -250,6 +251,7 @@ export const AddExpense = ({ onRefresh }: { onRefresh: () => void }) => {
           <Plus className="h-4 w-4" />
           {pending ? "Saving…" : isIncome ? "Add Income" : "Add Expense"}
         </Button>
+        <ImportLink />
       </CardFooter>
     </Card>
   );

@@ -505,6 +505,61 @@ describe("parseBankSms: exact money", () => {
   });
 });
 
+describe("parseBankSms: wording added for SMS import", () => {
+  const parsed = (sms: string) => {
+    const result = parseBankSms(sms);
+    return result.ok ? result.candidate : result.reason;
+  };
+
+  test("Dr./Cr. are read as debited/credited", () => {
+    assert.partialDeepStrictEqual(
+      parsed("Rs.500.00 Dr. from A/C XXXXXX1234 and Cr. to chaiwala@ybl. Ref:634500007777. AvlBal:Rs9000.00(2026:12:03)"),
+      { direction: "debit", amount: "500.00", merchant: "chaiwala@ybl", accountLast4: "1234", reference: "634500007777" },
+    );
+    assert.partialDeepStrictEqual(
+      parsed("Your A/c XX1234 is Cr. with INR 750.00 on 03-12-26 from ACME SUPPLIES. Ref 634500008888"),
+      { direction: "credit", amount: "750.00", merchant: "Acme Supplies", date: "2026-12-03" },
+    );
+    assert.partialDeepStrictEqual(parsed("A/c XX1234 Dr INR 90.00 at CAFE MOCHA on 03-12-26"), {
+      direction: "debit",
+      amount: "90.00",
+      merchant: "Cafe Mocha",
+    });
+  });
+
+  test("a doctor and a crore are not Dr./Cr.", () => {
+    assert.partialDeepStrictEqual(
+      parsed("Rs 800.00 paid to Dr. Sharma Clinic from A/c XX1234 on 03-12-26"),
+      { direction: "debit", merchant: "Dr Sharma Clinic" },
+    );
+    assert.equal(parsed("Home loan of Rs 1 Cr in 5 minutes for you"), "no_direction");
+  });
+
+  test("a full stop inside 'Pvt. Ltd.' does not cut the name", () => {
+    assert.partialDeepStrictEqual(
+      parsed("INR 85,000.00 credited to A/c XX1234 on 30-11-26 by NEFT from ACME TECHNOLOGIES PVT. LTD. UTR CITIN52026113000042"),
+      { merchant: "Acme Technologies PVT LTD", reference: "CITIN52026113000042" },
+    );
+  });
+
+  test("a debit that promises a later refund is still a debit", () => {
+    assert.partialDeepStrictEqual(
+      parsed("Rs 500.00 debited from A/c XX1234 on 03-12-26 for failed UPI txn. Amount will be credited back within 3 days."),
+      { direction: "debit", amount: "500.00" },
+    );
+  });
+
+  test("a promise of money alone is not a transaction", () => {
+    assert.equal(parsed("Your UPI txn of Rs 500.00 failed. If debited, amount will be refunded in 3 days."), "no_direction");
+    assert.equal(parsed("Refund of Rs 500.00 will be credited to your A/c XX1234 in 5 days."), "no_direction");
+  });
+
+  test("a long unmasked or part-masked account number gives its last digits", () => {
+    assert.partialDeepStrictEqual(parsed("Rs 100.00 debited from A/c 123456789012 on 03-12-26"), { accountLast4: "9012" });
+    assert.partialDeepStrictEqual(parsed("Rs 100.00 debited from A/c 12XXXXXX9012 on 03-12-26"), { accountLast4: "9012" });
+  });
+});
+
 describe("parseBankSms: purity", () => {
   test("same input gives deep-equal output on repeated calls", () => {
     const sms = acceptCases[0].sms;
